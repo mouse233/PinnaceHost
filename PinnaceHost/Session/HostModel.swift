@@ -47,6 +47,9 @@ final class HostModel {
   /// The sessions showing `stage`, with their device's key and name, empty when the Mac doesn't know it: the phones word
   /// that themselves.
   private var viewers: [UUID: (key: String, name: String)] = [:]
+  /// The appearance each phone's icons were last drawn in. App icons have light and dark variants (macOS 26), so a
+  /// change makes every icon the phone keeps stale: its next launcher fetch sends them all again.
+  private var iconAppearances: [String: NSAppearance.Name] = [:]
   /// The one session operating the Mac. The others watch: their input, launches, presses and unlocking are ignored, as
   /// two phones operating at once would fight over the pointer, the keys held and the window shown.
   private var controller: UUID?
@@ -515,10 +518,14 @@ final class HostModel {
       log.notice("Launcher listed \(contents.windows.count) windows, \(contents.apps.count) apps in \(ContinuousClock.now - start, privacy: .public)")
       // The icons, in the launcher's order from the top: the windows' apps, the Dock, the grid. The window previews,
       // slower to capture and larger, come after, and each window shows its app's icon until its own arrives.
-      var seen = Set(cachedIcons)
+      // Icons drawn in the other appearance are stale, so they are all sent again rather than none.
+      let appearance = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+      let phone = viewers[id]?.key
+      var seen: Set<String> = phone.flatMap { iconAppearances[$0] } == appearance ? Set(cachedIcons) : []
       let paths = contents.windows.compactMap(\.appPath) + contents.dock.map(\.path) + contents.apps.map(\.path)
       let missing = paths.filter { seen.insert($0).inserted }
       await launcher.icons(missing) { reply.blob(.appIcon(path: $0, png: $1)) }
+      if let phone { iconAppearances[phone] = appearance }
       log.notice("Launcher sent \(missing.count) icons by \(ContinuousClock.now - start, privacy: .public)")
       await launcher.thumbnails(contents.windows.map(\.id)) { reply.blob(.windowThumbnail(id: $0, jpeg: $1)) }
       log.notice("Launcher sent window previews by \(ContinuousClock.now - start, privacy: .public)")
